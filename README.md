@@ -20,6 +20,7 @@ the popup.
 | Click login, Ctrl+U | Copy login |
 | Ctrl+N, **+** | Add entry |
 | Ctrl+E | Edit the selected entry |
+| Right-click | Menu to copy, edit or add |
 | Esc | Hide |
 
 The tray menu's **Options** hold the database, the shortcut, starting with Windows,

@@ -143,6 +143,7 @@ func (a *application) usageRows() []Widget {
 		{"Ctrl+U, click the login", "Copy the login"},
 		{"Ctrl+N, +", "Add an entry"},
 		{"Ctrl+E", "Edit the selected entry"},
+		{"Right-click", "Copy, edit or add from a menu"},
 		{"Esc", "Hide"},
 	} {
 		rows = append(rows,

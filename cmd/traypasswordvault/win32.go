@@ -43,6 +43,7 @@ var (
 	procGetMessage           = user32.NewProc("GetMessageW")
 	procRegisterClipboardFmt = user32.NewProc("RegisterClipboardFormatW")
 	procMonitorFromPoint     = user32.NewProc("MonitorFromPoint")
+	procAppendMenu           = user32.NewProc("AppendMenuW")
 
 	procWTSRegister = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSRegisterSessionNotification")
 
@@ -257,6 +258,73 @@ func afterMessages(hwnd win.HWND, onSize, onPaint func(win.HWND)) {
 		return result
 	})
 	win.SetWindowLongPtr(hwnd, win.GWLP_WNDPROC, proc)
+}
+
+// onContextMenu calls show in place of the list's own handling when the list
+// is asked for a context menu, by a right-click or by Shift+F10 or the menu
+// key. row is the row that was right-clicked, or -1 for the keyboard or a
+// click below the rows; at is where the menu goes, in screen coordinates.
+// walk's TableView never shows its context menu for the lists inside it.
+func onContextMenu(list win.HWND, show func(row int, at win.POINT)) {
+	original := win.GetWindowLongPtr(list, win.GWLP_WNDPROC)
+	proc := windows.NewCallback(func(hwnd win.HWND, msg uint32, wParam, lParam uintptr) uintptr {
+		if msg != win.WM_CONTEXTMENU {
+			return win.CallWindowProc(original, hwnd, msg, wParam, lParam)
+		}
+		at := win.POINT{X: win.GET_X_LPARAM(lParam), Y: win.GET_Y_LPARAM(lParam)}
+		row := -1
+		if at.X == -1 && at.Y == -1 { // from the keyboard: below the selected row
+			at = win.POINT{}
+			selected := win.SendMessage(hwnd, win.LVM_GETNEXTITEM, ^uintptr(0), win.LVNI_SELECTED)
+			rc := win.RECT{Left: win.LVIR_BOUNDS}
+			if int32(selected) >= 0 &&
+				win.SendMessage(hwnd, win.LVM_GETITEMRECT, selected, uintptr(unsafe.Pointer(&rc))) != 0 {
+				at = win.POINT{X: rc.Left, Y: rc.Bottom}
+			}
+			win.ClientToScreen(hwnd, &at)
+		} else {
+			hit := win.LVHITTESTINFO{Pt: at}
+			win.ScreenToClient(hwnd, &hit.Pt)
+			win.SendMessage(hwnd, win.LVM_HITTEST, 0, uintptr(unsafe.Pointer(&hit)))
+			row = int(hit.IItem)
+		}
+		show(row, at)
+		return 0
+	})
+	win.SetWindowLongPtr(list, win.GWLP_WNDPROC, proc)
+}
+
+// menuItem is an entry of a popup menu. An empty text makes a separator.
+type menuItem struct {
+	text    string
+	enabled bool
+}
+
+// popupMenu shows items at a point in screen coordinates and returns the index
+// of the chosen one, or -1 if the menu was closed without a choice.
+func popupMenu(owner win.HWND, at win.POINT, items []menuItem) int {
+	menu := win.CreatePopupMenu()
+	if menu == 0 {
+		return -1
+	}
+	defer win.DestroyMenu(menu)
+	for i, item := range items {
+		if item.text == "" {
+			procAppendMenu.Call(uintptr(menu), win.MF_SEPARATOR, 0, 0)
+			continue
+		}
+		flags := uintptr(win.MF_STRING)
+		if !item.enabled {
+			flags |= win.MF_GRAYED
+		}
+		text, err := windows.UTF16PtrFromString(item.text)
+		if err != nil {
+			continue
+		}
+		procAppendMenu.Call(uintptr(menu), flags, uintptr(i+1), uintptr(unsafe.Pointer(text)))
+	}
+	chosen := win.TrackPopupMenuEx(menu, win.TPM_RETURNCMD|win.TPM_RIGHTBUTTON, at.X, at.Y, owner, nil)
+	return int(chosen) - 1
 }
 
 // cursorInRow returns the cursor's distance from the left edge of the list,
