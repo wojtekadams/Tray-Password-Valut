@@ -186,6 +186,7 @@ func (a *application) createWindow() error {
 	for _, list := range a.lists {
 		// The list resizes itself when its scroll bar comes or goes.
 		afterMessages(list, fitColumn, a.hideColumnSeparator)
+		onContextMenu(list, a.entryMenu)
 		fitColumn(list)
 	}
 	removeBorder(a.search.Handle())
@@ -608,6 +609,35 @@ func (a *application) selected() *vault.Entry {
 		return nil
 	}
 	return &a.model.rows[i]
+}
+
+// entryMenu shows what can be done with the right-clicked row, or with the
+// selected one when the menu was opened from the keyboard.
+func (a *application) entryMenu(row int, at win.POINT) {
+	if a.vault == nil || a.modal > 0 {
+		return
+	}
+	if row >= 0 && row < len(a.model.rows) {
+		a.table.SetCurrentIndex(row)
+	}
+	entry := a.selected() != nil
+	actions := []struct {
+		text string
+		run  func()
+	}{
+		{"Copy password\tEnter", a.copyPassword},
+		{"Copy login\tCtrl+U", a.copyUsername},
+		{"Edit…\tCtrl+E", a.editEntry},
+		{"", nil},
+		{"Add…\tCtrl+N", a.addEntry},
+	}
+	items := make([]menuItem, len(actions))
+	for i, action := range actions {
+		items[i] = menuItem{text: action.text, enabled: entry || i == len(actions)-1}
+	}
+	if i := popupMenu(a.mw.Handle(), at, items); i >= 0 && actions[i].run != nil {
+		actions[i].run()
+	}
 }
 
 // cellClicked copies the clicked value.
