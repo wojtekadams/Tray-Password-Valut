@@ -51,6 +51,11 @@ type Vault struct {
 	path  string
 	creds *gokeepasslib.DBCredentials
 
+	// io serializes reading and saving the file. Without it a background
+	// Reload that started before a save could finish after it, and replace the
+	// new list of entries with the old one.
+	io sync.Mutex
+
 	mu      sync.Mutex
 	entries []Entry
 	modTime time.Time
@@ -99,6 +104,8 @@ func (v *Vault) Path() string { return v.path }
 
 // Reload rereads the database from disk.
 func (v *Vault) Reload() error {
+	v.io.Lock()
+	defer v.io.Unlock()
 	db, modTime, err := v.read()
 	if err != nil {
 		return err
@@ -124,6 +131,8 @@ func (v *Vault) Add(title, username, password string) error {
 		return errors.New("title is required")
 	}
 
+	v.io.Lock()
+	defer v.io.Unlock()
 	db, _, err := v.read()
 	if err != nil {
 		return err
@@ -158,6 +167,8 @@ func (v *Vault) Update(id EntryID, title, username, password string) error {
 		return errors.New("title is required")
 	}
 
+	v.io.Lock()
+	defer v.io.Unlock()
 	db, _, err := v.read()
 	if err != nil {
 		return err
@@ -247,8 +258,8 @@ func decode(r io.Reader, creds *gokeepasslib.DBCredentials) (*gokeepasslib.Datab
 }
 
 // write replaces the database file and updates the vault's state from it.
-// db must be unlocked. The new file is only put in place after it has been
-// decoded again with wantEntries entries; the previous version is kept next to
+// db must be unlocked, and v.io held unless no other goroutine has v yet.
+// The new file is only put in place after it has been decoded again with wantEntries entries; the previous version is kept next to
 // it as <name>.bak.
 func (v *Vault) write(db *gokeepasslib.Database, wantEntries int) error {
 	strengthenKDF(db)

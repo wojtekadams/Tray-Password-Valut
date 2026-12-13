@@ -119,7 +119,7 @@ func (a *application) about() {
 	dlg.SetBackground(a.brushes.background)
 	setDarkTitle(dlg.Handle(), a.palette.Dark)
 	a.themeChildren(dlg)
-	dlg.Synchronize(func() {
+	walk.App().Synchronize(func() {
 		placeOnTop(dlg.Handle())
 		close.SetFocus()
 	})

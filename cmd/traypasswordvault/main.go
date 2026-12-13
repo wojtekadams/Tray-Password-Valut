@@ -40,7 +40,7 @@ func main() {
 		setAutostart(true) // follow the exe if it was moved
 	}
 	// At logon only ask for the password; the list opens on the shortcut.
-	a.mw.Synchronize(func() { a.unlock() })
+	walk.App().Synchronize(func() { a.unlock() })
 	app.Run()
 }
 

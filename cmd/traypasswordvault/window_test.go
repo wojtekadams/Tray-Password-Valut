@@ -82,7 +82,7 @@ func checkPopup() error {
 	// Layout and painting run in the message loop, so inspect from inside it.
 	go func() {
 		time.Sleep(2 * time.Second)
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			for name, control := range map[string]win.HWND{
 				"search": a.search.Handle(),
 				"add":    a.addButton.Handle(),
@@ -93,12 +93,12 @@ func checkPopup() error {
 			}
 		})
 		for _, p := range []theme.Palette{theme.New(true), theme.New(false)} {
-			a.mw.Synchronize(func() { a.applyPalette(p) })
+			walk.App().Synchronize(func() { a.applyPalette(p) })
 			time.Sleep(time.Second)
-			a.mw.Synchronize(func() { checkColors(a, p) })
+			walk.App().Synchronize(func() { checkColors(a, p) })
 		}
 		clickChecks(a)
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			a.exiting = true
 			app.Exit(0)
 		})
@@ -118,7 +118,7 @@ func clickChecks(a *application) {
 		{"login", 170, "bob", true},
 		{"password", 270, "secret-password", true},
 	} {
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			var rc win.RECT
 			win.GetWindowRect(a.table.Handle(), &rc)
 			procSetCursorPos.Call(uintptr(rc.Left)+uintptr(a.table.IntFrom96DPI(step.column)),
@@ -128,7 +128,7 @@ func clickChecks(a *application) {
 		procMouseEvent.Call(mouseLeftDown, 0, 0, 0, 0)
 		procMouseEvent.Call(mouseLeftUp, 0, 0, 0, 0)
 		time.Sleep(700 * time.Millisecond)
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			if err := openClipboard(a.mw.Handle()); err != nil {
 				clickProblems = append(clickProblems, err.Error())
 				return

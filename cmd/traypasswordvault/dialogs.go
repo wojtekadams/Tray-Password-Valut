@@ -52,7 +52,7 @@ func (f *form) run(work func() error) {
 	f.status.SetText("Please wait…")
 	go func() {
 		err := work()
-		f.dlg.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			f.busy = false
 			f.ok.SetEnabled(true)
 			f.cancel.SetEnabled(true)
@@ -97,7 +97,7 @@ func (a *application) exec(d Dialog, f *form, focus func() walk.Widget) bool {
 	if icon := appIcon(); icon != nil {
 		f.dlg.SetIcon(icon)
 	}
-	f.dlg.Synchronize(func() {
+	walk.App().Synchronize(func() {
 		placeOnTop(f.dlg.Handle())
 		focus().SetFocus()
 	})
@@ -332,7 +332,7 @@ func (a *application) changeHotkey() {
 		}, f.buttons("OK", func() {
 			name := strings.TrimSpace(field.Text())
 			if err := a.hotkeys.set(name); err != nil {
-				f.status.SetText(err.Error() + " Try another one.")
+				f.status.SetText(err.Error() + ". Try another one.")
 				return
 			}
 			a.setActiveHotkey(name)

@@ -376,7 +376,7 @@ func (a *application) saveConfig() {
 }
 
 func (a *application) startHotkey() {
-	a.hotkeys = newHotkeyListener(func() { a.mw.Synchronize(a.toggle) })
+	a.hotkeys = newHotkeyListener(func() { walk.App().Synchronize(a.toggle) })
 	candidates := defaultHotkeys
 	if a.cfg.Hotkey != "" {
 		candidates = append([]string{a.cfg.Hotkey}, defaultHotkeys...)
@@ -510,7 +510,7 @@ func (a *application) listWidth() int {
 // reload picks up changes made by KeePass or a sync client.
 func (a *application) reload(v *vault.Vault) {
 	err := v.Reload()
-	a.mw.Synchronize(func() {
+	walk.App().Synchronize(func() {
 		if a.vault != v {
 			return
 		}
@@ -538,6 +538,9 @@ func (a *application) lock() {
 	}
 	a.vault = nil
 	a.lockAction.SetEnabled(false)
+	// Drop every copy of the entries, passwords included, held for the list.
+	a.copied, a.showCopied = vault.Entry{}, false
+	a.copiedGen++
 	a.model.rows = nil
 	a.model.PublishRowsReset()
 	a.wipeClipboard()
@@ -550,7 +553,7 @@ func (a *application) lock() {
 // startAutoLock locks the vault when the session locks or the system sleeps.
 func (a *application) startAutoLock() {
 	autoLock := func() {
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			if a.vault != nil {
 				a.lock()
 			}
@@ -638,7 +641,7 @@ func (a *application) copyPassword() {
 	a.clipGen++
 	generation := a.clipGen
 	time.AfterFunc(clipboardClear, func() {
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			if a.clipGen == generation {
 				a.wipeClipboard()
 			}
@@ -670,7 +673,7 @@ func (a *application) notifyCopied(e *vault.Entry, column int) {
 	generation := a.copiedGen
 	a.redrawRow(a.copied)
 	time.AfterFunc(1500*time.Millisecond, func() {
-		a.mw.Synchronize(func() {
+		walk.App().Synchronize(func() {
 			if a.copiedGen == generation {
 				a.showCopied = false
 				a.redrawRow(a.copied)

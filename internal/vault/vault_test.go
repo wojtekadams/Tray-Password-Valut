@@ -150,6 +150,30 @@ func TestAddSeesExternalChanges(t *testing.T) {
 	}
 }
 
+// A Reload running in the background (the popup starts one when the file
+// changed) must not leave the list older than a save made meanwhile.
+func TestReloadDuringAddKeepsNewEntry(t *testing.T) {
+	path := copyFixture(t, "kdbx4.kdbx")
+	v, err := Open(path, fixturePassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded := make(chan error, 1)
+	go func() { reloaded <- v.Reload() }()
+	if err := v.Add("Concurrent", "u", "p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reloaded; err != nil {
+		t.Fatal(err)
+	}
+	if find(v.Entries(), "Concurrent") == nil {
+		t.Fatalf("entries = %+v", v.Entries())
+	}
+	if v.Changed() {
+		t.Error("Changed() = true right after the vault's own save")
+	}
+}
+
 // Reusing the key and nonce across versions of the file would let anyone with
 // two versions XOR them, so no header random may survive a save.
 func TestAddRenewsSeeds(t *testing.T) {
