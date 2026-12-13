@@ -48,10 +48,10 @@ type EntryID [16]byte
 // Vault is an unlocked database. Every change is made against the current file
 // on disk, so edits made meanwhile in KeePass are never overwritten.
 type Vault struct {
-	path  string
-	creds *gokeepasslib.DBCredentials
+	path string
 
 	mu      sync.Mutex
+	creds   *gokeepasslib.DBCredentials
 	entries []Entry
 	modTime time.Time
 }
@@ -193,6 +193,53 @@ func (v *Vault) Update(id EntryID, title, username, password string) error {
 	return v.write(db, countEntries(db))
 }
 
+// ChangePassword re-encrypts the database with a new master password. current
+// must open the file as it is on disk now. Every other part of the database,
+// including its encryption and key derivation settings, is kept. The backup
+// next to the file is replaced by a copy of the new file, so no copy that the
+// old password opens is left behind by this application.
+func (v *Vault) ChangePassword(current, newPassword string) error {
+	if newPassword == "" {
+		return errors.New("the new password is empty")
+	}
+	if current == newPassword {
+		return errors.New("the new password is the same as the current one")
+	}
+
+	data, err := os.ReadFile(v.path)
+	if err != nil {
+		return err
+	}
+	db, err := decode(bytes.NewReader(data), gokeepasslib.NewPasswordCredentials(current))
+	if err != nil {
+		return err
+	}
+
+	db.Credentials = gokeepasslib.NewPasswordCredentials(newPassword)
+	now := wrappers.Now(wrappers.WithFormatted(!db.Header.IsKdbx4()))
+	db.Content.Meta.MasterKeyChanged = &now
+
+	if err := v.write(db, countEntries(db)); err != nil {
+		return err
+	}
+	saved, err := os.ReadFile(v.path)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(v.path+".bak", saved, 0o600); err != nil {
+		return fmt.Errorf("the password was changed, but the backup %s.bak still opens with the old one: %w",
+			filepath.Base(v.path), err)
+	}
+	return nil
+}
+
+// credentials returns the key the vault was unlocked with.
+func (v *Vault) credentials() *gokeepasslib.DBCredentials {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.creds
+}
+
 // setValue sets one of an entry's fields, adding it if missing.
 func setValue(e *gokeepasslib.Entry, key, value string, protected bool) {
 	if field := e.Get(key); field != nil {
@@ -222,7 +269,7 @@ func (v *Vault) read() (*gokeepasslib.Database, time.Time, error) {
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	db, err := decode(bytes.NewReader(data), v.creds)
+	db, err := decode(bytes.NewReader(data), v.credentials())
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -247,7 +294,8 @@ func decode(r io.Reader, creds *gokeepasslib.DBCredentials) (*gokeepasslib.Datab
 }
 
 // write replaces the database file and updates the vault's state from it.
-// db must be unlocked. The new file is only put in place after it has been
+// db must be unlocked; it is saved with db.Credentials, which become the
+// vault's key. The new file is only put in place after it has been
 // decoded again with wantEntries entries; the previous version is kept next to
 // it as <name>.bak.
 func (v *Vault) write(db *gokeepasslib.Database, wantEntries int) error {
@@ -263,7 +311,7 @@ func (v *Vault) write(db *gokeepasslib.Database, wantEntries int) error {
 	if err := gokeepasslib.NewEncoder(&buf).Encode(db); err != nil {
 		return fmt.Errorf("encode database: %w", err)
 	}
-	check, err := decode(bytes.NewReader(buf.Bytes()), v.creds)
+	check, err := decode(bytes.NewReader(buf.Bytes()), db.Credentials)
 	if err != nil {
 		return fmt.Errorf("verify database: %w", err)
 	}
@@ -302,6 +350,9 @@ func (v *Vault) write(db *gokeepasslib.Database, wantEntries int) error {
 	if err != nil {
 		return err
 	}
+	v.mu.Lock()
+	v.creds = db.Credentials
+	v.mu.Unlock()
 	v.setState(check, info.ModTime())
 	return nil
 }

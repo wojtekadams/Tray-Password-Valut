@@ -67,9 +67,10 @@ type application struct {
 	brushes brushes
 	model   *entryModel
 
-	tray       *walk.NotifyIcon
-	lockAction *walk.Action
-	autostart  *walk.Action
+	tray           *walk.NotifyIcon
+	lockAction     *walk.Action
+	passwordAction *walk.Action // changes the master password; needs an open vault
+	autostart      *walk.Action
 
 	modal        int // open modal dialogs
 	hiddenAt     time.Time
@@ -290,6 +291,8 @@ func (a *application) createTray() error {
 			a.show()
 		}
 	})
+	a.passwordAction = item(options, "Change master password…", a.changeMasterPassword)
+	a.passwordAction.SetEnabled(false)
 	item(options, "Set shortcut…", a.changeHotkey)
 
 	// choices adds a submenu of exclusive options, ticking the current one.
@@ -539,6 +542,7 @@ func (a *application) lock() {
 	}
 	a.vault = nil
 	a.lockAction.SetEnabled(false)
+	a.passwordAction.SetEnabled(false)
 	a.model.rows = nil
 	a.model.PublishRowsReset()
 	a.wipeClipboard()
@@ -571,6 +575,7 @@ func (a *application) exit() {
 func (a *application) setVault(v *vault.Vault) {
 	a.vault = v
 	a.lockAction.SetEnabled(true)
+	a.passwordAction.SetEnabled(true)
 }
 
 // refresh rebuilds the list from the vault and the search text, keeping the
