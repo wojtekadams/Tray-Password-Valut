@@ -22,13 +22,15 @@ the popup.
 | Ctrl+E | Edit the selected entry |
 | Esc | Hide |
 
-The tray menu's **Options** hold the database, the shortcut, starting with Windows,
-the theme (dark, light or as Windows) and how passwords are masked in the list.
+The tray menu's **Options** hold the database, the master password (while unlocked), the
+shortcut, starting with Windows, the theme (dark, light or as Windows) and how passwords are masked in the list.
 
 ## Notes
 
 - Supports KDBX 3.1–4.1. Key files and hardware keys are not supported.
-- Saving keeps a backup as `<database>.kdbx.bak`.
+- Saving keeps a backup as `<database>.kdbx.bak`. Changing the master password replaces
+  that backup with the new file, so no copy left by the app opens with the old password
+  (older copies in sync history or other backups still do).
 - The vault locks when the screen locks or the system sleeps.
 - The exe is not signed, so SmartScreen may warn on first launch.
 

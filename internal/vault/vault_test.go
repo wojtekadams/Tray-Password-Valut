@@ -555,3 +555,154 @@ func TestSaveUpgradesOnlyWeakKDF(t *testing.T) {
 		})
 	}
 }
+
+func TestChangePassword(t *testing.T) {
+	for name, password := range map[string]string{
+		"kdbx4.kdbx":               fixturePassword,
+		"kdbx3.kdbx":               libraryFixturePassword,
+		"kdbx4-chacha-argon2.kdbx": libraryFixturePassword,
+		"kdbx4-twofish.kdbx":       "test1234test",
+		"kdbx41.kdbx":              libraryFixturePassword,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := copyFixture(t, name)
+			v, err := Open(path, password)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := v.Entries()
+			const newPassword = "nowe-hasło-główne"
+			if err := v.ChangePassword(password, newPassword); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(path, password); !errors.Is(err, ErrWrongPassword) {
+				t.Fatalf("old password: err = %v, want ErrWrongPassword", err)
+			}
+			v2, err := Open(path, newPassword)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprint(v2.Entries()) != fmt.Sprint(before) {
+				t.Fatalf("entries changed:\n%+v\nwant\n%+v", v2.Entries(), before)
+			}
+			// The backup must not keep the old password working.
+			backup := path + ".bak"
+			if _, err := Open(backup, password); !errors.Is(err, ErrWrongPassword) {
+				t.Fatalf("backup with old password: err = %v, want ErrWrongPassword", err)
+			}
+			if _, err := Open(backup, newPassword); err != nil {
+				t.Fatalf("backup with new password: %v", err)
+			}
+			// The open vault keeps working with the new key.
+			if err := v.Reload(); err != nil {
+				t.Fatal(err)
+			}
+			if err := v.Add("Po zmianie", "u", "p"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(path, newPassword); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestChangePasswordKeepsKDF(t *testing.T) {
+	path := writeDatabase(t, 2<<20, 3) // settings chosen in KeePass
+	header := func(password string) *gokeepasslib.FileHeaders {
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		db, err := decode(f, gokeepasslib.NewPasswordCredentials(password))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db.Header.FileHeaders
+	}
+	before := header(fixturePassword)
+	v, err := Open(path, fixturePassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.ChangePassword(fixturePassword, "inne"); err != nil {
+		t.Fatal(err)
+	}
+	after := header("inne")
+	if !bytes.Equal(before.CipherID, after.CipherID) {
+		t.Error("cipher changed")
+	}
+	if !bytes.Equal(before.KdfParameters.UUID, after.KdfParameters.UUID) ||
+		after.KdfParameters.Memory != 2<<20 || after.KdfParameters.Iterations != 3 {
+		t.Errorf("KDF changed: %+v -> %+v", before.KdfParameters, after.KdfParameters)
+	}
+	if before.KdfParameters.Salt == after.KdfParameters.Salt {
+		t.Error("KDF salt reused")
+	}
+	if before.MasterSeed != nil && bytes.Equal(before.MasterSeed, after.MasterSeed) {
+		t.Error("master seed reused")
+	}
+}
+
+func TestChangePasswordErrors(t *testing.T) {
+	path := copyFixture(t, "kdbx4.kdbx")
+	v, err := Open(path, fixturePassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.ChangePassword("zle", "nowe"); !errors.Is(err, ErrWrongPassword) {
+		t.Errorf("wrong current password: err = %v, want ErrWrongPassword", err)
+	}
+	if err := v.ChangePassword(fixturePassword, ""); err == nil {
+		t.Error("empty new password accepted")
+	}
+	if err := v.ChangePassword(fixturePassword, fixturePassword); err == nil {
+		t.Error("unchanged password accepted")
+	}
+	if now, _ := os.ReadFile(path); !bytes.Equal(now, original) {
+		t.Error("file changed by a failed attempt")
+	}
+	if _, err := os.Stat(path + ".bak"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("backup written by a failed attempt: %v", err)
+	}
+}
+
+// Runs where keepassxc-cli is installed (the CI test job).
+func TestKeePassXCReadsChangedPassword(t *testing.T) {
+	cli, err := exec.LookPath("keepassxc-cli")
+	if err != nil {
+		t.Skip("keepassxc-cli not installed")
+	}
+	path := filepath.Join(t.TempDir(), "x.kdbx")
+	v, err := Create(path, fixturePassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Add("Wpis", "jan", "pass"); err != nil {
+		t.Fatal(err)
+	}
+	const newPassword = "nowe-hasło-główne"
+	if err := v.ChangePassword(fixturePassword, newPassword); err != nil {
+		t.Fatal(err)
+	}
+	show := func(password string) ([]byte, error) {
+		cmd := exec.Command(cli, "show", "-q", "-s", path, "Wpis")
+		cmd.Stdin = strings.NewReader(password + "\n")
+		return cmd.CombinedOutput()
+	}
+	out, err := show(newPassword)
+	if err != nil {
+		t.Fatalf("keepassxc-cli with new password: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "jan") || !strings.Contains(string(out), "pass") {
+		t.Fatalf("unexpected output:\n%s", out)
+	}
+	if out, err := show(fixturePassword); err == nil {
+		t.Fatalf("keepassxc-cli opened the file with the old password:\n%s", out)
+	}
+}
