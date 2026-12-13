@@ -67,9 +67,10 @@ type application struct {
 	brushes brushes
 	model   *entryModel
 
-	tray       *walk.NotifyIcon
-	lockAction *walk.Action
-	autostart  *walk.Action
+	tray           *walk.NotifyIcon
+	lockAction     *walk.Action
+	passwordAction *walk.Action // changes the master password; needs an open vault
+	autostart      *walk.Action
 
 	modal        int // open modal dialogs
 	hiddenAt     time.Time
@@ -186,6 +187,7 @@ func (a *application) createWindow() error {
 	for _, list := range a.lists {
 		// The list resizes itself when its scroll bar comes or goes.
 		afterMessages(list, fitColumn, a.hideColumnSeparator)
+		onContextMenu(list, a.entryMenu)
 		fitColumn(list)
 	}
 	removeBorder(a.search.Handle())
@@ -289,6 +291,8 @@ func (a *application) createTray() error {
 			a.show()
 		}
 	})
+	a.passwordAction = item(options, "Change master password…", a.changeMasterPassword)
+	a.passwordAction.SetEnabled(false)
 	item(options, "Set shortcut…", a.changeHotkey)
 
 	// choices adds a submenu of exclusive options, ticking the current one.
@@ -538,6 +542,7 @@ func (a *application) lock() {
 	}
 	a.vault = nil
 	a.lockAction.SetEnabled(false)
+	a.passwordAction.SetEnabled(false)
 	// Drop every copy of the entries, passwords included, held for the list.
 	a.copied, a.showCopied = vault.Entry{}, false
 	a.copiedGen++
@@ -573,6 +578,7 @@ func (a *application) exit() {
 func (a *application) setVault(v *vault.Vault) {
 	a.vault = v
 	a.lockAction.SetEnabled(true)
+	a.passwordAction.SetEnabled(true)
 }
 
 // refresh rebuilds the list from the vault and the search text, keeping the
@@ -611,6 +617,35 @@ func (a *application) selected() *vault.Entry {
 		return nil
 	}
 	return &a.model.rows[i]
+}
+
+// entryMenu shows what can be done with the right-clicked row, or with the
+// selected one when the menu was opened from the keyboard.
+func (a *application) entryMenu(row int, at win.POINT) {
+	if a.vault == nil || a.modal > 0 {
+		return
+	}
+	if row >= 0 && row < len(a.model.rows) {
+		a.table.SetCurrentIndex(row)
+	}
+	entry := a.selected() != nil
+	actions := []struct {
+		text string
+		run  func()
+	}{
+		{"Copy password\tEnter", a.copyPassword},
+		{"Copy login\tCtrl+U", a.copyUsername},
+		{"Edit…\tCtrl+E", a.editEntry},
+		{"", nil},
+		{"Add…\tCtrl+N", a.addEntry},
+	}
+	items := make([]menuItem, len(actions))
+	for i, action := range actions {
+		items[i] = menuItem{text: action.text, enabled: entry || i == len(actions)-1}
+	}
+	if i := popupMenu(a.mw.Handle(), at, items); i >= 0 && actions[i].run != nil {
+		actions[i].run()
+	}
 }
 
 // cellClicked copies the clicked value.

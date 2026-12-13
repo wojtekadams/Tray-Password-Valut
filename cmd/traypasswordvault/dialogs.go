@@ -233,6 +233,50 @@ func (a *application) createDatabase(path string) bool {
 	return true
 }
 
+// changeMasterPassword re-encrypts the open database with a new master
+// password. The current one is asked again, so an unlocked, unattended
+// computer is not enough to take over the database.
+func (a *application) changeMasterPassword() {
+	if a.vault == nil || a.modal > 0 {
+		return
+	}
+	v := a.vault
+	var (
+		f                     form
+		current, fresh, again *walk.LineEdit
+	)
+	accepted := a.exec(Dialog{
+		Title:   "Change master password",
+		MinSize: Size{Width: 380},
+		Layout:  VBox{},
+		Children: append([]Widget{
+			Label{Text: "Current master password"},
+			LineEdit{AssignTo: &current, PasswordMode: true},
+			Label{Text: "New master password"},
+			LineEdit{AssignTo: &fresh, PasswordMode: true},
+			Label{Text: "Repeat new password"},
+			LineEdit{AssignTo: &again, PasswordMode: true},
+		}, f.buttons("Change", func() {
+			old, text := current.Text(), fresh.Text()
+			switch {
+			case old == "":
+				f.status.SetText("Enter the current password.")
+			case utf8.RuneCountInString(text) < minMasterPassword:
+				f.status.SetText(fmt.Sprintf("Use at least %d characters.", minMasterPassword))
+			case text != again.Text():
+				f.status.SetText("Passwords do not match.")
+			case text == old:
+				f.status.SetText("The new password is the same as the current one.")
+			default:
+				f.run(func() error { return v.ChangePassword(old, text) })
+			}
+		})...),
+	}, &f, func() walk.Widget { return current })
+	if accepted {
+		a.tray.ShowInfo(title, "Master password changed. Use the new one in KeePass and on other devices.")
+	}
+}
+
 // addEntry asks for a new entry and saves it to the database.
 func (a *application) addEntry() {
 	if a.vault == nil || a.modal > 0 {
