@@ -89,9 +89,12 @@ func (l *hotkeyListener) set(name string) error {
 	}
 	reply := make(chan bool, 1)
 	l.requests <- hotkeyRequest{key, reply}
-	procPostThreadMessage.Call(uintptr(l.thread), wmHotkeyRequest, 0, 0)
+	if ok, _, err := procPostThreadMessage.Call(uintptr(l.thread), wmHotkeyRequest, 0, 0); ok == 0 {
+		<-l.requests // never delivered: take it back, or the next set would get it
+		return fmt.Errorf("set shortcut %s: %w", name, err)
+	}
 	if !<-reply {
-		return fmt.Errorf("%s is already in use.", name)
+		return fmt.Errorf("%s is already in use", name)
 	}
 	return nil
 }

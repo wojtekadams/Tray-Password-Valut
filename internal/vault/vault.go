@@ -50,6 +50,11 @@ type EntryID [16]byte
 type Vault struct {
 	path string
 
+	// io serializes reading and saving the file. Without it a background
+	// Reload that started before a save could finish after it, and replace the
+	// new list of entries with the old one.
+	io sync.Mutex
+
 	mu      sync.Mutex
 	creds   *gokeepasslib.DBCredentials
 	entries []Entry
@@ -99,6 +104,8 @@ func (v *Vault) Path() string { return v.path }
 
 // Reload rereads the database from disk.
 func (v *Vault) Reload() error {
+	v.io.Lock()
+	defer v.io.Unlock()
 	db, modTime, err := v.read()
 	if err != nil {
 		return err
@@ -124,6 +131,8 @@ func (v *Vault) Add(title, username, password string) error {
 		return errors.New("title is required")
 	}
 
+	v.io.Lock()
+	defer v.io.Unlock()
 	db, _, err := v.read()
 	if err != nil {
 		return err
@@ -158,6 +167,8 @@ func (v *Vault) Update(id EntryID, title, username, password string) error {
 		return errors.New("title is required")
 	}
 
+	v.io.Lock()
+	defer v.io.Unlock()
 	db, _, err := v.read()
 	if err != nil {
 		return err
@@ -206,6 +217,8 @@ func (v *Vault) ChangePassword(current, newPassword string) error {
 		return errors.New("the new password is the same as the current one")
 	}
 
+	v.io.Lock()
+	defer v.io.Unlock()
 	data, err := os.ReadFile(v.path)
 	if err != nil {
 		return err
@@ -294,10 +307,10 @@ func decode(r io.Reader, creds *gokeepasslib.DBCredentials) (*gokeepasslib.Datab
 }
 
 // write replaces the database file and updates the vault's state from it.
-// db must be unlocked; it is saved with db.Credentials, which become the
-// vault's key. The new file is only put in place after it has been
-// decoded again with wantEntries entries; the previous version is kept next to
-// it as <name>.bak.
+// db must be unlocked, and v.io held unless no other goroutine has v yet.
+// It is saved with db.Credentials, which become the vault's key. The new file
+// is only put in place after it has been decoded again with wantEntries
+// entries; the previous version is kept next to it as <name>.bak.
 func (v *Vault) write(db *gokeepasslib.Database, wantEntries int) error {
 	strengthenKDF(db)
 	if err := renewSeeds(db); err != nil {
