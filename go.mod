@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/tailscale/walk v0.0.0-20260702185836-28b80ea70d3b
 	github.com/tailscale/win v0.0.0-20260619195133-2d76c33a64c1
-	github.com/tobischo/gokeepasslib/v3 v3.7.1
+	github.com/tobischo/gokeepasslib/v3 v3.7.2
 	golang.org/x/sys v0.51.0
 )
 
